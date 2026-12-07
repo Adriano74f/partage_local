@@ -26,6 +26,7 @@ ws.addEventListener("message", (evenement) => {
   const message = JSON.parse(evenement.data);
   switch (message.type) {
     case "salon":
+      statut.textContent = "Connecté au serveur.";
       accueil.hidden = true;
       zoneSalon.hidden = false;
       affichageCode.textContent = message.code;
