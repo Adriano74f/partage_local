@@ -1,0 +1,10 @@
+body { margin: 0; font-family: system-ui, sans-serif; background: #F3F5F2; color: #13202E; }
+main { max-width: 520px; margin: 0 auto; padding: 40px 16px; text-align: center; }
+h1 { margin-bottom: 4px; }
+.sous-titre { color: #4A5568; margin-top: 0; }
+button { background: #0E7C66; color: #fff; border: 0; border-radius: 10px; padding: 14px 22px; font-size: 17px; cursor: pointer; }
+input { font-size: 20px; padding: 12px; width: 190px; text-align: center; letter-spacing: 4px; border: 2px solid #C9D1C8; border-radius: 10px; }
+form { display: flex; gap: 8px; justify-content: center; }
+.ou { color: #6B7280; }
+.code { font-size: 48px; font-weight: 700; letter-spacing: 8px; margin: 4px 0 12px; }
+.statut { margin-top: 32px; color: #4A5568; font-size: 14px; }

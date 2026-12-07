@@ -1,0 +1,108 @@
+import json
+import secrets
+import socket
+from pathlib import Path
+
+from aiohttp import WSMsgType, web
+
+DOSSIER_STATIC = Path(__file__).parent / "static"
+PORT = 8080
+TAILLE_MAX_SALON = 2
+SALONS = web.AppKey("salons", dict)
+
+
+def ip_locale():
+    """Adresse IP du PC sur le réseau local (aucun paquet n'est réellement envoyé)."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("8.8.8.8", 80))
+        return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+    finally:
+        s.close()
+
+
+def nouveau_code(salons):
+    """Code de salon à 6 chiffres, tiré par un générateur cryptographique."""
+    while True:
+        code = "".join(secrets.choice("0123456789") for _ in range(6))
+        if code not in salons:
+            return code
+
+
+async def envoyer(ws, message):
+    if not ws.closed:
+        await ws.send_str(json.dumps(message))
+
+
+async def prevenir_les_autres(salon, expediteur, message):
+    for ws in salon:
+        if ws is not expediteur:
+            await envoyer(ws, message)
+
+
+async def page_accueil(request):
+    return web.FileResponse(DOSSIER_STATIC / "index.html")
+
+
+async def signalisation(request):
+    salons = request.app[SALONS]
+    ws = web.WebSocketResponse(heartbeat=20)
+    await ws.prepare(request)
+    code_actuel = None
+
+    try:
+        async for msg in ws:
+            if msg.type != WSMsgType.TEXT:
+                continue
+            try:
+                data = json.loads(msg.data)
+            except json.JSONDecodeError:
+                continue                      # message malformé : ignoré
+            if not isinstance(data, dict):
+                continue
+            type_msg = data.get("type")
+
+            if type_msg == "creer" and code_actuel is None:
+                code_actuel = nouveau_code(salons)
+                salons[code_actuel] = {ws}
+                await envoyer(ws, {"type": "salon", "code": code_actuel, "pairs": 1})
+
+            elif type_msg == "rejoindre" and code_actuel is None:
+                code = str(data.get("code", "")).strip()
+                salon = salons.get(code)
+                if salon is None:
+                    await envoyer(ws, {"type": "erreur", "message": "Ce salon n'existe pas."})
+                elif len(salon) >= TAILLE_MAX_SALON:
+                    await envoyer(ws, {"type": "erreur", "message": "Ce salon est complet."})
+                else:
+                    salon.add(ws)
+                    code_actuel = code
+                    await envoyer(ws, {"type": "salon", "code": code, "pairs": len(salon)})
+                    await prevenir_les_autres(salon, ws, {"type": "pair-arrive", "pairs": len(salon)})
+    finally:
+        # Déconnexion : on quitte le salon et on prévient l'autre appareil
+        if code_actuel in salons:
+            salon = salons[code_actuel]
+            salon.discard(ws)
+            if salon:
+                await prevenir_les_autres(salon, ws, {"type": "pair-parti", "pairs": len(salon)})
+            else:
+                del salons[code_actuel]
+    return ws
+
+
+def creer_app():
+    app = web.Application()
+    app[SALONS] = {}
+    app.router.add_get("/", page_accueil)
+    app.router.add_get("/ws", signalisation)
+    app.router.add_static("/static", DOSSIER_STATIC)
+    return app
+
+
+if __name__ == "__main__":
+    print(f"Sur ce PC        : http://localhost:{PORT}")
+    print(f"Sur le téléphone : http://{ip_locale()}:{PORT}")
+    web.run_app(creer_app(), host="0.0.0.0", port=PORT, print=None)
