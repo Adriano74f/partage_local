@@ -81,6 +81,12 @@ async def signalisation(request):
                     code_actuel = code
                     await envoyer(ws, {"type": "salon", "code": code, "pairs": len(salon)})
                     await prevenir_les_autres(salon, ws, {"type": "pair-arrive", "pairs": len(salon)})
+            elif type_msg == "signal" and code_actuel in salons:
+                # Offre, réponse ou candidat ICE : transmis tel quel à l'autre appareil
+                contenu = data.get("data")
+                if isinstance(contenu, dict):
+                    print(f"[salon {code_actuel}] relais : {contenu.get('type')}")
+                    await prevenir_les_autres(salons[code_actuel], ws, {"type": "signal", "data": contenu})
     finally:
         # Déconnexion : on quitte le salon et on prévient l'autre appareil
         if code_actuel in salons:
