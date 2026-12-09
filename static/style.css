@@ -17,3 +17,12 @@ form { display: flex; gap: 8px; justify-content: center; }
 .messages .autre { align-self: flex-start; background: #fff; border: 1px solid #C9D1C8; }
 .messages .systeme { align-self: center; color: #6B7280; font-size: 14px; }
 .messages .auteur { display: block; font-size: 12px; opacity: 0.75; }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+.zone-fichier { margin-top: 12px; }
+.transferts { list-style: none; padding: 0; margin: 16px 0; display: flex; flex-direction: column;
+              gap: 10px; text-align: left; }
+.transferts li { background: #fff; border: 1px solid #C9D1C8; border-radius: 12px; padding: 12px 14px; }
+.transferts progress { width: 100%; height: 12px; }
+.nom-fichier { margin: 0 0 6px; font-weight: 600; word-break: break-all; }
+.infos-transfert { margin: 6px 0 0; font-size: 14px; color: #4A5568; }
+.transferts a { display: inline-block; margin-top: 8px; color: #0E7C66; font-weight: 600; }
