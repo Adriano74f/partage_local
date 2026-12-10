@@ -3,12 +3,16 @@ const statut = document.getElementById("statut");
 const accueil = document.getElementById("accueil");
 const zoneSalon = document.getElementById("salon");
 const affichageCode = document.getElementById("code");
+const zoneQr = document.getElementById("zone-qr");
+const imageQr = document.getElementById("image-qr");
+const affichageAdresse = document.getElementById("adresse");
 const etatSalon = document.getElementById("etat-salon");
 const etatP2P = document.getElementById("etat-p2p");
 const zoneChat = document.getElementById("chat");
 const listeMessages = document.getElementById("messages");
 const formMessage = document.getElementById("form-message");
 const champMessage = document.getElementById("champ-message");
+const zoneFichier = document.getElementById("zone-fichier");
 const boutonFichier = document.getElementById("btn-fichier");
 const choixFichier = document.getElementById("choix-fichier");
 const listeTransferts = document.getElementById("transferts");
@@ -31,6 +35,10 @@ let candidatsEnAttente = [];  // candidats reçus avant la description distante
 let envoiEnCours = false;
 let reception = null;         // fichier en cours de réception
 const envois = new Map();     // id -> affichage des fichiers envoyés (pour l'accusé de réception)
+const fileEnvoi = [];         // fichiers en attente d'envoi : { fichier, ui }
+
+// Lien du QR code : http://IP:8080/?salon=123456
+const salonDansLien = new URLSearchParams(location.search).get("salon");
 
 // ---------- Signalisation (WebSocket) ----------
 const protocole = location.protocol === "https:" ? "wss" : "ws";
@@ -50,9 +58,16 @@ function afficherPairs(nombre) {
   etatSalon.textContent = nombre >= 2
     ? "✅ Les deux appareils sont connectés au salon."
     : "En attente du deuxième appareil…";
+  zoneQr.hidden = nombre >= 2;      // le QR code ne sert plus une fois l'autre appareil arrivé
 }
 
-ws.addEventListener("open", () => { statut.textContent = "Connecté au serveur."; });
+ws.addEventListener("open", () => {
+  statut.textContent = "Connecté au serveur.";
+  if (salonDansLien) {
+    envoyer({ type: "rejoindre", code: salonDansLien });
+    history.replaceState(null, "", location.pathname);   // un rechargement ne rejoindra pas un salon fermé
+  }
+});
 ws.addEventListener("close", () => { statut.textContent = "Connexion au serveur perdue. Rechargez la page."; });
 
 ws.addEventListener("message", async (evenement) => {
@@ -64,6 +79,8 @@ ws.addEventListener("message", async (evenement) => {
         accueil.hidden = true;
         zoneSalon.hidden = false;
         affichageCode.textContent = message.code;
+        imageQr.src = `/qr?salon=${encodeURIComponent(message.code)}`;
+        affichageAdresse.textContent = message.adresse;
         afficherPairs(message.pairs);
         break;
       case "pair-arrive":           // je suis déjà là : je lance la connexion
@@ -166,6 +183,10 @@ function brancherCanal(nouveauCanal) {
       reception.ui.texte.textContent = "❌ Réception interrompue : connexion fermée.";
       reception = null;
     }
+    for (const { ui } of fileEnvoi) {
+      ui.texte.textContent = "❌ Annulé : connexion fermée.";
+    }
+    fileEnvoi.length = 0;
     ajouterMessage("Connexion directe fermée.", "systeme");
   });
   canal.addEventListener("message", (e) => {
@@ -289,6 +310,24 @@ function majProgression(ui, fait, total, debut, forcer = false) {
     `${pourcent} % · ${formatTaille(fait)} / ${formatTaille(total)} · ${formatTaille(debit)}/s`;
 }
 
+// ---------- Transfert de fichiers : file d'attente ----------
+function ajouterFichiers(fichiers) {
+  for (const fichier of fichiers) {
+    const ui = creerLigneTransfert("envoi", fichier.name, fichier.size);
+    ui.texte.textContent = "En attente…";
+    fileEnvoi.push({ fichier, ui });
+  }
+  traiterFile();
+}
+
+async function traiterFile() {
+  if (envoiEnCours) return;         // la boucle déjà lancée prendra les nouveaux fichiers
+  while (fileEnvoi.length > 0 && canal && canal.readyState === "open") {
+    const { fichier, ui } = fileEnvoi.shift();
+    await envoyerFichier(fichier, ui);
+  }
+}
+
 // ---------- Transfert de fichiers : envoi ----------
 function attendreTampon(c) {
   // Contrôle du débit : si trop de données attendent d'être envoyées, on patiente
@@ -304,14 +343,12 @@ function attendreTampon(c) {
   });
 }
 
-async function envoyerFichier(fichier) {
+async function envoyerFichier(fichier, ui) {
   const c = canal;
-  if (!c || c.readyState !== "open" || envoiEnCours) return;
+  if (!c || c.readyState !== "open") return;
   envoiEnCours = true;
-  boutonFichier.disabled = true;
 
   const id = `${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6)}`;
-  const ui = creerLigneTransfert("envoi", fichier.name, fichier.size);
   envois.set(id, ui);
   const debut = performance.now();
   let envoye = 0;
@@ -334,7 +371,6 @@ async function envoyerFichier(fichier) {
     envois.delete(id);
   } finally {
     envoiEnCours = false;
-    boutonFichier.disabled = !(canal && canal.readyState === "open");
   }
 }
 
@@ -351,10 +387,28 @@ function confirmerEnvoi(msg) {
 boutonFichier.addEventListener("click", () => choixFichier.click());
 
 choixFichier.addEventListener("change", () => {
-  const fichier = choixFichier.files[0];
-  choixFichier.value = "";          // permet de renvoyer le même fichier ensuite
-  if (fichier) envoyerFichier(fichier);
+  const fichiers = [...choixFichier.files];   // copie avant de vider le champ
+  choixFichier.value = "";                    // permet de renvoyer les mêmes fichiers ensuite
+  ajouterFichiers(fichiers);
 });
+
+// ---------- Glisser-déposer ----------
+["dragenter", "dragover"].forEach((nom) => {
+  zoneFichier.addEventListener(nom, (e) => {
+    e.preventDefault();
+    if (!boutonFichier.disabled) zoneFichier.classList.add("survol");
+  });
+});
+["dragleave", "drop"].forEach((nom) => {
+  zoneFichier.addEventListener(nom, () => zoneFichier.classList.remove("survol"));
+});
+zoneFichier.addEventListener("drop", (e) => {
+  e.preventDefault();
+  if (!boutonFichier.disabled) ajouterFichiers([...e.dataTransfer.files]);
+});
+// Un fichier lâché à côté de la zone ne doit pas remplacer la page
+window.addEventListener("dragover", (e) => e.preventDefault());
+window.addEventListener("drop", (e) => e.preventDefault());
 
 // ---------- Transfert de fichiers : réception ----------
 function commencerReception(msg) {

@@ -23,6 +23,10 @@
   <section id="salon" hidden>
     <p>Code du salon</p>
     <p id="code" class="code"></p>
+    <div id="zone-qr" class="zone-qr">
+      <img id="image-qr" alt="QR code pour rejoindre le salon" width="200" height="200">
+      <p class="adresse">Scannez avec le téléphone, ou ouvrez : <span id="adresse"></span></p>
+    </div>
     <p id="etat-salon"></p>
     <p id="etat-p2p" class="etat-p2p">Pas de connexion directe.</p>
   </section>
@@ -33,9 +37,10 @@
       <input id="champ-message" placeholder="Votre message" autocomplete="off" disabled>
       <button type="submit">Envoyer</button>
     </form>
-    <div class="zone-fichier">
-      <input type="file" id="choix-fichier" hidden>
-      <button type="button" id="btn-fichier" disabled>📎 Envoyer un fichier</button>
+    <div id="zone-fichier" class="zone-fichier">
+      <input type="file" id="choix-fichier" multiple hidden>
+      <button type="button" id="btn-fichier" disabled>📎 Envoyer des fichiers</button>
+      <p class="aide-depot">ou glissez-déposez vos fichiers ici</p>
     </div>
     <ul id="transferts" class="transferts"></ul>
   </section>

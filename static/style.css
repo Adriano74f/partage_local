@@ -26,3 +26,9 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .nom-fichier { margin: 0 0 6px; font-weight: 600; word-break: break-all; }
 .infos-transfert { margin: 6px 0 0; font-size: 14px; color: #4A5568; }
 .transferts a { display: inline-block; margin-top: 8px; color: #0E7C66; font-weight: 600; }
+.zone-qr { margin: 8px 0 16px; }
+.zone-qr img { background: #fff; padding: 8px; border-radius: 12px; border: 1px solid #C9D1C8; }
+.adresse { font-size: 14px; color: #4A5568; word-break: break-all; }
+.zone-fichier { border: 2px dashed #C9D1C8; border-radius: 14px; padding: 16px; }
+.zone-fichier.survol { border-color: #0E7C66; background: #E3F2EE; }
+.aide-depot { margin: 8px 0 0; font-size: 14px; color: #6B7280; }

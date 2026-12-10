@@ -1,8 +1,11 @@
+import io
 import json
 import secrets
 import socket
 from pathlib import Path
 
+import qrcode
+import qrcode.image.svg
 from aiohttp import WSMsgType, web
 
 DOSSIER_STATIC = Path(__file__).parent / "static"
@@ -21,6 +24,19 @@ def ip_locale():
         return "127.0.0.1"
     finally:
         s.close()
+
+
+def adresse_salon(code):
+    """Lien qui ouvre la page et rejoint directement le salon."""
+    return f"http://{ip_locale()}:{PORT}/?salon={code}"
+
+
+def qr_svg(texte):
+    """QR code au format SVG (aucune bibliothèque d'images nécessaire)."""
+    image = qrcode.make(texte, image_factory=qrcode.image.svg.SvgPathImage, box_size=10)
+    tampon = io.BytesIO()
+    image.save(tampon)
+    return tampon.getvalue()
 
 
 def nouveau_code(salons):
@@ -46,6 +62,13 @@ async def page_accueil(request):
     return web.FileResponse(DOSSIER_STATIC / "index.html")
 
 
+async def qr_code(request):
+    code = request.query.get("salon", "")
+    if not (len(code) == 6 and code.isdigit()):
+        raise web.HTTPBadRequest(text="Code de salon invalide")
+    return web.Response(body=qr_svg(adresse_salon(code)), content_type="image/svg+xml")
+
+
 async def signalisation(request):
     salons = request.app[SALONS]
     ws = web.WebSocketResponse(heartbeat=20)
@@ -67,7 +90,8 @@ async def signalisation(request):
             if type_msg == "creer" and code_actuel is None:
                 code_actuel = nouveau_code(salons)
                 salons[code_actuel] = {ws}
-                await envoyer(ws, {"type": "salon", "code": code_actuel, "pairs": 1})
+                await envoyer(ws, {"type": "salon", "code": code_actuel, "pairs": 1,
+                                   "adresse": adresse_salon(code_actuel)})
 
             elif type_msg == "rejoindre" and code_actuel is None:
                 code = str(data.get("code", "")).strip()
@@ -79,8 +103,10 @@ async def signalisation(request):
                 else:
                     salon.add(ws)
                     code_actuel = code
-                    await envoyer(ws, {"type": "salon", "code": code, "pairs": len(salon)})
+                    await envoyer(ws, {"type": "salon", "code": code, "pairs": len(salon),
+                                       "adresse": adresse_salon(code)})
                     await prevenir_les_autres(salon, ws, {"type": "pair-arrive", "pairs": len(salon)})
+
             elif type_msg == "signal" and code_actuel in salons:
                 # Offre, réponse ou candidat ICE : transmis tel quel à l'autre appareil
                 contenu = data.get("data")
@@ -104,6 +130,7 @@ def creer_app():
     app[SALONS] = {}
     app.router.add_get("/", page_accueil)
     app.router.add_get("/ws", signalisation)
+    app.router.add_get("/qr", qr_code)
     app.router.add_static("/static", DOSSIER_STATIC)
     return app
 

@@ -1,1 +1,4 @@
 aiohttp>=3.9
+qrcode>=7.4
+pytest>=8.0
+pytest-aiohttp>=1.0
