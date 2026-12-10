@@ -3,50 +3,159 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#0E7C66">
 <title>Partage local</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<main>
-  <h1>Partage local</h1>
-  <p class="sous-titre">Envoyez des fichiers entre deux appareils du même réseau, sans passer par Internet.</p>
+<a class="lien-evitement" href="#contenu">Aller au contenu</a>
 
-  <section id="accueil">
-    <button id="btn-creer">Créer un salon</button>
-    <p class="ou">ou</p>
-    <form id="form-rejoindre">
-      <input id="champ-code" inputmode="numeric" maxlength="6" placeholder="Code à 6 chiffres" autocomplete="off">
-      <button type="submit">Rejoindre</button>
-    </form>
-  </section>
+<header class="barre-haut">
+  <div class="marque">
+    <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" rx="9" fill="currentColor"/>
+      <path d="M10 13h10l-3-3M22 19H12l3 3" fill="none" stroke="#fff" stroke-width="2.4"
+            stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <span>Partage local</span>
+  </div>
+  <p id="pastille-serveur" class="pastille" data-etat="connexion" role="status">
+    <span class="point" aria-hidden="true"></span>
+    <span id="texte-serveur">Connexion au serveur…</span>
+  </p>
+</header>
 
-  <section id="salon" hidden>
-    <p>Code du salon</p>
-    <p id="code" class="code"></p>
-    <div id="zone-qr" class="zone-qr">
-      <img id="image-qr" alt="QR code pour rejoindre le salon" width="200" height="200">
-      <p class="adresse">Scannez avec le téléphone, ou ouvrez : <span id="adresse"></span></p>
+<main id="contenu">
+  <ol id="etapes" class="etapes" aria-label="Étapes">
+    <li data-etape="1" aria-current="step"><span class="etape-num" aria-hidden="true">1</span><span class="etape-lib">Créer ou rejoindre</span></li>
+    <li data-etape="2"><span class="etape-num" aria-hidden="true">2</span><span class="etape-lib">Associer l'appareil</span></li>
+    <li data-etape="3"><span class="etape-num" aria-hidden="true">3</span><span class="etape-lib">Partager</span></li>
+  </ol>
+
+  <div id="alerte" class="alerte" data-type="erreur" role="alert" hidden>
+    <p id="texte-alerte"></p>
+    <button type="button" id="btn-fermer-alerte" class="btn-icone" aria-label="Fermer le message">✕</button>
+  </div>
+
+  <!-- Étape 1 : accueil -->
+  <section id="accueil" class="vue-accueil" aria-labelledby="titre-accueil">
+    <div class="hero">
+      <h1 id="titre-accueil">Envoyez vos fichiers d'un appareil à l'autre</h1>
+      <p>Directement entre deux appareils du même réseau : sans compte, sans installation et sans passer par Internet.</p>
     </div>
-    <p id="etat-salon"></p>
-    <p id="etat-p2p" class="etat-p2p">Pas de connexion directe.</p>
-  </section>
 
-  <section id="chat" hidden>
-    <ul id="messages" class="messages"></ul>
-    <form id="form-message">
-      <input id="champ-message" placeholder="Votre message" autocomplete="off" disabled>
-      <button type="submit">Envoyer</button>
-    </form>
-    <div id="zone-fichier" class="zone-fichier">
-      <input type="file" id="choix-fichier" multiple hidden>
-      <button type="button" id="btn-fichier" disabled>📎 Envoyer des fichiers</button>
-      <p class="aide-depot">ou glissez-déposez vos fichiers ici</p>
+    <div class="carte choix">
+      <div class="choix-bloc">
+        <h2>Nouveau partage</h2>
+        <p class="texte-secondaire">Créez un salon sur cet appareil, puis scannez le QR code avec l'autre.</p>
+        <button type="button" id="btn-creer" class="btn btn-principal btn-large" disabled>Créer un salon</button>
+      </div>
+
+      <div class="separateur" aria-hidden="true"><span>ou</span></div>
+
+      <form id="form-rejoindre" class="choix-bloc" novalidate>
+        <h2>Rejoindre un salon</h2>
+        <label for="champ-code" class="texte-secondaire">Code à 6 chiffres affiché sur l'autre appareil</label>
+        <div class="rangee">
+          <input id="champ-code" class="champ champ-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6"
+                 autocomplete="off" placeholder="000000" aria-describedby="erreur-code">
+          <button type="submit" id="btn-rejoindre" class="btn btn-secondaire" disabled>Rejoindre</button>
+        </div>
+        <p id="erreur-code" class="erreur-champ" hidden></p>
+      </form>
     </div>
-    <ul id="transferts" class="transferts"></ul>
+
+    <ul class="atouts">
+      <li><strong>Direct</strong><span>Les fichiers vont d'un appareil à l'autre, jamais sur un serveur.</span></li>
+      <li><strong>Chiffré</strong><span>Connexion WebRTC protégée par DTLS, avec code de vérification.</span></li>
+      <li><strong>Simple</strong><span>Un navigateur suffit : PC, Android ou iPhone.</span></li>
+    </ul>
   </section>
 
-  <p id="statut" class="statut">Connexion au serveur…</p>
+  <!-- Étapes 2 et 3 : salon -->
+  <section id="salon" class="vue-salon" hidden aria-label="Salon">
+    <div class="carte entete-salon">
+      <div class="infos-salon">
+        <p class="etiquette">Salon</p>
+        <p id="code" class="code-salon"></p>
+      </div>
+      <p id="pastille-p2p" class="pastille" data-etat="attente" role="status">
+        <span class="point" aria-hidden="true"></span>
+        <span id="etat-p2p">En attente de l'autre appareil</span>
+      </p>
+      <div class="actions-salon">
+        <button type="button" id="btn-copier" class="btn btn-discret">Copier le lien</button>
+        <button type="button" id="btn-quitter" class="btn btn-discret btn-danger">Quitter le salon</button>
+      </div>
+    </div>
+
+    <!-- Étape 2 : attente de l'autre appareil -->
+    <div id="zone-attente" class="carte attente">
+      <div id="zone-qr" class="zone-qr">
+        <img id="image-qr" alt="QR code pour rejoindre le salon" width="220" height="220">
+      </div>
+      <div class="attente-texte">
+        <h2 id="titre-attente">Associez le deuxième appareil</h2>
+        <ol id="consignes" class="consignes">
+          <li>Scannez le QR code avec l'appareil photo du téléphone.</li>
+          <li>Ou ouvrez <span id="adresse" class="adresse"></span> sur l'autre appareil (code du salon : <strong id="code-rappel"></strong>).</li>
+        </ol>
+        <p class="etat-salon"><span class="spinner" aria-hidden="true"></span><span id="etat-salon">En attente du deuxième appareil…</span></p>
+      </div>
+    </div>
+
+    <!-- Étape 3 : connecté -->
+    <div id="zone-verification" class="carte verification" data-etat="a-verifier" hidden>
+      <div class="verif-code">
+        <p class="etiquette" id="titre-verification">Code de vérification</p>
+        <p id="code-verification" class="code-verification" aria-labelledby="titre-verification">— — —</p>
+      </div>
+      <div class="verif-texte">
+        <p id="explication-verification"><strong>Vérifiez que ce code est identique sur les deux appareils.</strong>
+          S'il est différent, quelqu'un pourrait s'être placé entre eux : quittez le salon.</p>
+        <div id="actions-verif" class="actions-verif">
+          <button type="button" id="btn-verif-ok" class="btn btn-principal btn-petit">Les codes sont identiques</button>
+          <button type="button" id="btn-verif-ko" class="btn btn-discret btn-danger btn-petit">Ils sont différents</button>
+        </div>
+        <p id="verif-resultat" class="verif-resultat" hidden>✓ Codes identiques : connexion vérifiée.</p>
+      </div>
+    </div>
+
+    <div id="zone-partage" class="grille-partage" hidden>
+      <section class="carte" aria-labelledby="titre-fichiers">
+        <h2 id="titre-fichiers">Fichiers</h2>
+        <div id="zone-fichier" class="zone-depot">
+          <input type="file" id="choix-fichier" multiple hidden>
+          <svg class="icone-depot" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 16V4m0 0-4 4m4-4 4 4M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" fill="none"
+                  stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <p class="aide-depot">Glissez-déposez vos fichiers ici</p>
+          <button type="button" id="btn-fichier" class="btn btn-principal" disabled>Choisir des fichiers</button>
+        </div>
+        <p id="transferts-vide" class="vide">Aucun transfert pour l'instant.</p>
+        <ul id="transferts" class="transferts" aria-label="Transferts"></ul>
+      </section>
+
+      <section class="carte discussion" aria-labelledby="titre-discussion">
+        <h2 id="titre-discussion">Discussion</h2>
+        <ul id="messages" class="messages" aria-live="polite"></ul>
+        <form id="form-message" class="form-message">
+          <label for="champ-message" class="visuellement-cache">Votre message</label>
+          <input id="champ-message" class="champ" placeholder="Votre message" autocomplete="off" disabled>
+          <button type="submit" id="btn-envoyer-message" class="btn btn-principal" disabled>Envoyer</button>
+        </form>
+      </section>
+    </div>
+  </section>
 </main>
+
+<footer class="pied">
+  Les fichiers passent directement d'un appareil à l'autre, chiffrés par DTLS. Le serveur ne sert qu'à la mise en relation.
+</footer>
+
+<script src="/static/verification.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

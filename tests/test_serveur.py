@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from serveur import creer_app
+from serveur import DUREE_BLOCAGE, ESSAIS, MAX_ESSAIS_RATES, creer_app
 
 
 @pytest.fixture
@@ -98,3 +98,68 @@ async def test_qr_code(client):
 async def test_qr_code_refuse_un_code_invalide(client):
     reponse = await client.get("/qr?salon=<script>")
     assert reponse.status == 400
+
+
+async def essayer_codes_faux(ws, nombre):
+    for _ in range(nombre):
+        await ws.send_json({"type": "rejoindre", "code": "000000"})
+        await recevoir(ws)
+
+
+async def test_essais_restants_diminuent(client):
+    ws = await client.ws_connect("/ws")
+    await ws.send_json({"type": "rejoindre", "code": "000000"})
+    assert (await recevoir(ws))["essais_restants"] == MAX_ESSAIS_RATES - 1
+    await ws.send_json({"type": "rejoindre", "code": "000000"})
+    assert (await recevoir(ws))["essais_restants"] == MAX_ESSAIS_RATES - 2
+
+
+async def test_bon_code_accepte_avant_la_limite(client):
+    _, msg = await creer_salon(client)
+    b = await client.ws_connect("/ws")
+    await essayer_codes_faux(b, MAX_ESSAIS_RATES - 1)
+    await b.send_json({"type": "rejoindre", "code": msg["code"]})
+    assert (await recevoir(b))["type"] == "salon"
+
+
+async def test_trop_de_codes_faux_bloque_meme_le_bon_code(client):
+    _, msg = await creer_salon(client)
+    b = await client.ws_connect("/ws")
+    await essayer_codes_faux(b, MAX_ESSAIS_RATES)
+    await b.send_json({"type": "rejoindre", "code": msg["code"]})
+    reponse = await recevoir(b)
+    assert reponse["type"] == "erreur"
+    assert reponse["bloque"] is True
+    assert "Trop de codes incorrects" in reponse["message"]
+
+
+async def test_blocage_survit_a_une_reconnexion(client):
+    a = await client.ws_connect("/ws")
+    await essayer_codes_faux(a, MAX_ESSAIS_RATES)
+    await a.close()
+    b = await client.ws_connect("/ws")               # même adresse IP, nouvelle connexion
+    await b.send_json({"type": "rejoindre", "code": "000000"})
+    assert (await recevoir(b)).get("bloque") is True
+
+
+async def test_blocage_expire_apres_le_delai(client):
+    _, msg = await creer_salon(client)
+    b = await client.ws_connect("/ws")
+    await essayer_codes_faux(b, MAX_ESSAIS_RATES)
+    # On vieillit les essais enregistrés au lieu d'attendre réellement une minute
+    essais = client.server.app[ESSAIS]
+    for ip in essais:
+        essais[ip] = [t - DUREE_BLOCAGE - 1 for t in essais[ip]]
+    await b.send_json({"type": "rejoindre", "code": msg["code"]})
+    assert (await recevoir(b))["type"] == "salon"
+
+
+async def test_salon_complet_ne_compte_pas_comme_essai_rate(client):
+    _, msg = await creer_salon(client)
+    b = await client.ws_connect("/ws")
+    await b.send_json({"type": "rejoindre", "code": msg["code"]})
+    await recevoir(b)
+    c = await client.ws_connect("/ws")
+    await c.send_json({"type": "rejoindre", "code": msg["code"]})
+    await recevoir(c)
+    assert client.server.app[ESSAIS] == {}

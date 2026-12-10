@@ -1,7 +1,9 @@
 import io
 import json
+import math
 import secrets
 import socket
+import time
 from pathlib import Path
 
 import qrcode
@@ -11,7 +13,10 @@ from aiohttp import WSMsgType, web
 DOSSIER_STATIC = Path(__file__).parent / "static"
 PORT = 8080
 TAILLE_MAX_SALON = 2
+MAX_ESSAIS_RATES = 5      # codes faux autorisés par adresse IP...
+DUREE_BLOCAGE = 60        # ... sur une fenêtre glissante de 60 secondes
 SALONS = web.AppKey("salons", dict)
+ESSAIS = web.AppKey("essais", dict)     # adresse IP -> instants des codes faux récents
 
 
 def ip_locale():
@@ -47,6 +52,23 @@ def nouveau_code(salons):
             return code
 
 
+def secondes_de_blocage(essais, ip, maintenant):
+    """Secondes à attendre avant de pouvoir retenter un code (0 si l'adresse n'est pas bloquée).
+
+    Protection contre la force brute : sans limite, un script pourrait essayer
+    les 1 000 000 codes possibles en quelques minutes. On compte les codes faux
+    par adresse IP (et non par connexion, sinon il suffirait de se reconnecter).
+    """
+    recents = [t for t in essais.get(ip, []) if maintenant - t < DUREE_BLOCAGE]
+    if recents:
+        essais[ip] = recents
+    else:
+        essais.pop(ip, None)                  # on ne garde pas les adresses inactives
+    if len(recents) < MAX_ESSAIS_RATES:
+        return 0
+    return max(1, math.ceil(DUREE_BLOCAGE - (maintenant - recents[0])))
+
+
 async def envoyer(ws, message):
     if not ws.closed:
         await ws.send_str(json.dumps(message))
@@ -71,6 +93,8 @@ async def qr_code(request):
 
 async def signalisation(request):
     salons = request.app[SALONS]
+    essais = request.app[ESSAIS]
+    ip = request.remote or "inconnue"
     ws = web.WebSocketResponse(heartbeat=20)
     await ws.prepare(request)
     code_actuel = None
@@ -94,10 +118,18 @@ async def signalisation(request):
                                    "adresse": adresse_salon(code_actuel)})
 
             elif type_msg == "rejoindre" and code_actuel is None:
+                attente = secondes_de_blocage(essais, ip, time.monotonic())
+                if attente:
+                    await envoyer(ws, {"type": "erreur", "bloque": True,
+                                       "message": f"Trop de codes incorrects. Réessayez dans {attente} s."})
+                    continue
                 code = str(data.get("code", "")).strip()
                 salon = salons.get(code)
                 if salon is None:
-                    await envoyer(ws, {"type": "erreur", "message": "Ce salon n'existe pas."})
+                    essais.setdefault(ip, []).append(time.monotonic())
+                    restants = MAX_ESSAIS_RATES - len(essais[ip])
+                    await envoyer(ws, {"type": "erreur", "message": "Ce salon n'existe pas.",
+                                       "essais_restants": restants})
                 elif len(salon) >= TAILLE_MAX_SALON:
                     await envoyer(ws, {"type": "erreur", "message": "Ce salon est complet."})
                 else:
@@ -128,6 +160,7 @@ async def signalisation(request):
 def creer_app():
     app = web.Application()
     app[SALONS] = {}
+    app[ESSAIS] = {}
     app.router.add_get("/", page_accueil)
     app.router.add_get("/ws", signalisation)
     app.router.add_get("/qr", qr_code)

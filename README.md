@@ -8,13 +8,17 @@ Application web qui permet à deux appareils **du même réseau local** (PC, And
 
 ## Fonctionnalités
 
-- **Salons** protégés par un code à 6 chiffres (2 appareils maximum).
+- **Salons** protégés par un code à 6 chiffres (2 appareils maximum), avec limitation des codes faux (anti force brute).
 - **QR code** : le téléphone scanne le code affiché sur le PC et rejoint le salon automatiquement.
 - **Connexion pair-à-pair WebRTC** : les données passent directement d'un appareil à l'autre, chiffrées par DTLS.
 - **Transfert de fichiers** de toute taille raisonnable, découpés en morceaux de 16 Kio, avec barre de progression, débit et accusé de réception.
-- **Plusieurs fichiers** à la suite et **glisser-déposer**.
+- **Code de vérification anti-intrus** : un code à 6 chiffres, calculé à partir des empreintes des certificats DTLS, s'affiche sur les deux appareils ; s'il est identique, personne ne s'est placé entre eux.
+- **Plusieurs fichiers** à la suite, **glisser-déposer** et **annulation** d'un transfert (par l'expéditeur ou le destinataire).
+- Cartes de transfert avec icône selon le type, progression, débit et **temps restant estimé** ; **aperçu** des images reçues.
 - **Messages texte** entre les deux appareils.
-- **10 tests automatiques** du serveur (`pytest`).
+- Boutons **Copier le lien** et **Quitter le salon**, vibration à la réception sur téléphone.
+- Interface responsive, **mode clair / sombre automatique**, utilisable au clavier.
+- **16 tests automatiques** du serveur (`pytest`).
 
 ## Fonctionnement
 
@@ -43,6 +47,13 @@ sequenceDiagram
 3. Les navigateurs échangent par le serveur leur **offre** et leur **réponse SDP**, puis leurs **candidats ICE** (les chemins réseau possibles).
 4. WebRTC établit une **connexion directe** et ouvre un **DataChannel** (SCTP sur DTLS sur UDP).
 5. Les fichiers sont envoyés par ce canal, avec un **contrôle du débit** (`bufferedAmount`) pour ne pas saturer la mémoire.
+6. Chaque appareil affiche un **code de vérification** dérivé des deux empreintes DTLS ; l'utilisateur vérifie qu'il est identique sur les deux écrans.
+
+### Code de vérification (empreintes DTLS)
+
+Chaque navigateur annonce dans sa description SDP l'empreinte SHA-256 de son certificat DTLS (`a=fingerprint:sha-256 …`). Comme la SDP passe par le serveur, un serveur malveillant pourrait remplacer ces empreintes par celles de son propre certificat et s'interposer (homme du milieu). Chaque appareil trie donc les deux empreintes qu'il voit, les concatène et en calcule un SHA-256 dont il tire un code à 6 chiffres. Sans intrus, les deux appareils voient les mêmes empreintes et affichent le même code ; avec un intrus, les codes diffèrent.
+
+SHA-256 est implémenté en JavaScript pur (`static/verification.js`), car `crypto.subtle` n'est pas disponible sur une page servie en HTTP. Limite : avec seulement 6 chiffres, un attaquant capable de générer énormément de certificats pourrait en théorie trouver une collision ; c'est une vérification simplifiée.
 
 ## Prérequis
 
@@ -96,10 +107,11 @@ partage-local/
 ├── serveur.py           # serveur aiohttp : page web, signalisation WebSocket, QR code
 ├── static/
 │   ├── index.html       # interface
-│   ├── style.css
-│   └── app.js           # WebSocket, WebRTC, envoi et réception des fichiers
+│   ├── style.css        # thème clair / sombre, responsive
+│   ├── verification.js  # SHA-256 en JavaScript pur et code de vérification DTLS
+│   └── app.js           # WebSocket, WebRTC, envoi, réception et annulation des fichiers
 ├── tests/
-│   └── test_serveur.py  # 10 tests automatiques du serveur
+│   └── test_serveur.py  # 16 tests automatiques du serveur
 ├── docs/captures/       # captures d'écran
 ├── lancer.bat           # lancement par double-clic
 ├── pytest.ini
@@ -112,7 +124,7 @@ partage-local/
 python -m pytest -v
 ```
 
-Les tests vérifient le serveur sans navigateur : page d'accueil, création et adhésion aux salons, limite de 2 appareils, relais de la signalisation, déconnexion, message malformé ignoré, QR code et refus d'un code invalide.
+Les tests vérifient le serveur sans navigateur : page d'accueil, création et adhésion aux salons, limite de 2 appareils, relais de la signalisation, déconnexion, message malformé ignoré, QR code, refus d'un code invalide et limitation des codes faux (compteur, blocage, blocage conservé après reconnexion, fin du blocage).
 
 ## Sécurité
 
@@ -120,21 +132,23 @@ Les tests vérifient le serveur sans navigateur : page d'accueil, création et a
 |---|---|
 | Confidentialité des fichiers | DataChannel **chiffré par DTLS** (obligatoire en WebRTC) ; le serveur ne voit que la signalisation |
 | Accès aux salons | Code aléatoire tiré avec `secrets` (générateur cryptographique), 2 appareils maximum |
+| Force brute sur les codes | 5 codes faux maximum par adresse IP sur une minute glissante, puis refus temporaire |
+| Homme du milieu | Code de vérification dérivé des empreintes DTLS, à comparer sur les deux écrans |
 | Entrées du serveur | Messages non JSON ignorés ; route `/qr` limitée à un code de 6 chiffres |
 | Affichage | Messages et noms de fichiers affichés comme texte brut (protection XSS) |
-| Fichiers reçus | Type neutre `application/octet-stream` : proposés au téléchargement, jamais ouverts par la page ; envoi rejeté s'il dépasse la taille annoncée |
+| Fichiers reçus | Type neutre `application/octet-stream` : proposés au téléchargement, jamais ouverts par la page ; envoi rejeté (et expéditeur prévenu) s'il dépasse la taille annoncée ; aperçu des images par balise `<img>` uniquement (SVG exclu) |
 
 ## Limites connues
 
 - Fonctionne uniquement sur un **même réseau local** (pas de serveur TURN pour traverser Internet).
 - Le destinataire garde le fichier **en mémoire** jusqu'à la fin : adapté jusqu'à quelques centaines de Mo, pas à plusieurs Go.
 - Pas de reprise d'un transfert interrompu.
-- Pas d'authentification forte : une personne du même réseau qui devinerait le code pourrait rejoindre un salon vide.
+- Pas d'authentification forte : une personne du même réseau qui devinerait le code pourrait rejoindre un salon vide (la limitation des essais rend cela très lent, et le code de vérification permet de repérer un intrus).
+- Le code de vérification ne compte que 6 chiffres : vérification simplifiée (voir plus haut).
 - Page servie en HTTP (pas de HTTPS sur le réseau local).
 
 ## Pistes d'amélioration
 
-- Vérification d'un code affiché sur les deux appareils avant le transfert (protection contre un intrus).
 - Écriture du fichier reçu directement sur le disque (File System Access API) pour les très gros fichiers.
 - Reprise des transferts interrompus.
 - HTTPS local et installation en application (PWA).
